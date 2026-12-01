@@ -1,0 +1,1024 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>JsquaredZ KITT Scanner</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: workbench. The simulated PCB sits on top, a transport bar under it, then the source listing beside the instruments (live values, PWM trace, serial). */
+:root {
+  --bg: #eceff3; --surface: #fbfcfd; --ink: #17202b; --muted: #5a6676; --line: #d3d9e1;
+  --accent: #a35f22; --accent-ink: #ffffff;
+  --warn: #9a520a; --warn-bg: #fbecd9; --ok: #22743b; --ok-bg: #dcf0e2; --info: #2a5f93; --info-bg: #e1ecf7;
+  --hl: #f6e3cd; --hl-bar: #a35f22;
+  --tok-kw: #7a3e9d; --tok-str: #2f7a3b; --tok-num: #a35f22; --tok-com: #7b8796; --tok-pp: #1f6fa8; --tok-fn: #8a4a12;
+  --trace: #d8321f; --trace-fill: rgba(216, 50, 31, 0.18);
+  /* physical board: same in both themes */
+  --pcb: #173356; --pcb-dot: rgba(223, 231, 241, 0.07); --silk: #dfe7f1; --pad: #c8a14b;
+  --led-off-hi: #7d332a; --led-off: #4e1710; --led-off-lo: #240805;
+  --led-core: #fff4e6; --led: #ff2b17; --led-deep: #b81406; --led-glow: rgba(255, 43, 23, 0.7); --led-glow-wide: rgba(255, 43, 23, 0.3);
+  --knob: #232c38; --knob-hi: #4a5767; --knob-mark: #f3f6fa;
+  --tact-body: #15191f; --tact-cap: #3a3f47; --tact-cap-hi: #5d646e;
+  --amber: #ffb21f; --amber-off: #5b4718; --amber-glow: rgba(255, 178, 31, 0.65);
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e131a; --surface: #151c25; --ink: #e2e8f0; --muted: #94a2b4; --line: #273242;
+    --accent: #e09a5a; --accent-ink: #1a1006;
+    --warn: #f0b35e; --warn-bg: #2f2414; --ok: #7fd596; --ok-bg: #15301f; --info: #8cc0f0; --info-bg: #15263a;
+    --hl: #2e2517; --hl-bar: #e09a5a;
+    --tok-kw: #c79bf2; --tok-str: #8fd19e; --tok-num: #e8a86b; --tok-com: #6f7d90; --tok-pp: #7cc0f0; --tok-fn: #f0c08a;
+    --trace: #ff5a3c; --trace-fill: rgba(255, 90, 60, 0.2);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e131a; --surface: #151c25; --ink: #e2e8f0; --muted: #94a2b4; --line: #273242;
+  --accent: #e09a5a; --accent-ink: #1a1006;
+  --warn: #f0b35e; --warn-bg: #2f2414; --ok: #7fd596; --ok-bg: #15301f; --info: #8cc0f0; --info-bg: #15263a;
+  --hl: #2e2517; --hl-bar: #e09a5a;
+  --tok-kw: #c79bf2; --tok-str: #8fd19e; --tok-num: #e8a86b; --tok-com: #6f7d90; --tok-pp: #7cc0f0; --tok-fn: #f0c08a;
+  --trace: #ff5a3c; --trace-fill: rgba(255, 90, 60, 0.2);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
+code { font-family: var(--font-mono); font-size: 0.88em; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; overflow-wrap: anywhere; }
+
+.wrap {
+  max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px;
+  padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+h1 { font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 40px); line-height: 1.08; letter-spacing: -0.015em; margin: 0; text-wrap: balance; }
+.lede { max-width: 70ch; color: var(--muted); margin: 10px 0 0; }
+
+/* ---------- PCB ---------- */
+.pcb {
+  position: relative; background-color: var(--pcb); color: var(--silk); border-radius: 14px;
+  background-image: radial-gradient(var(--pcb-dot) 1px, transparent 1.4px); background-size: 14px 14px;
+  padding: 18px clamp(12px, 3vw, 28px) 20px; display: flex; flex-direction: column; gap: 18px;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.25), 0 1px 2px rgba(0,0,0,0.12);
+}
+.silk { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--silk); opacity: 0.85; }
+.pcb-top { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+/* Scanner bar: nine lamp segments butted together behind one smoked lens, like the car's front scanner */
+.leds {
+  --bar-h: clamp(26px, 4.2vw, 40px);
+  position: relative; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); column-gap: 3px;
+  padding: 14px clamp(12px, 2vw, 20px) 0; margin: 2px 0 0;
+}
+/* housing: black bezel around the lens */
+.leds::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: calc(var(--bar-h) + 28px);
+  border-radius: 12px; background: linear-gradient(#0c0d10, #050506);
+  box-shadow: 0 0 0 2px #2a2e35, 0 0 0 4px #0a0b0d, inset 0 2px 6px rgba(255,255,255,0.05), inset 0 -4px 10px rgba(0,0,0,0.8);
+}
+/* lens sheen over the lamps */
+.leds::after {
+  content: ""; position: absolute; left: clamp(12px, 2vw, 20px); right: clamp(12px, 2vw, 20px); top: 14px; height: var(--bar-h);
+  border-radius: 4px; pointer-events: none; z-index: 2;
+  background: linear-gradient(180deg, rgba(255,255,255,0.13) 0, rgba(255,255,255,0.03) 38%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.25) 100%);
+}
+.led-cell { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.led {
+  position: relative; z-index: 1; width: 100%; height: var(--bar-h); border-radius: 1px;
+  background: linear-gradient(180deg, #2a0805, #3b0c07 45%, #1c0503);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.55), inset 0 -6px 10px rgba(0,0,0,0.5);
+  --b: 0;
+}
+.led-cell:first-child .led { border-radius: 4px 1px 1px 4px; }
+.led-cell:last-child .led { border-radius: 1px 4px 4px 1px; }
+.led::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: var(--b);
+  background:
+    radial-gradient(ellipse 60% 38% at 50% 50%, var(--led-core), rgba(255,244,230,0) 70%),
+    linear-gradient(180deg, var(--led-deep), var(--led) 30%, #ff5a3a 50%, var(--led) 70%, var(--led-deep));
+  box-shadow: 0 0 14px 4px var(--led-glow), 0 0 40px 12px var(--led-glow-wide);
+}
+.led-pin { margin-top: 12px; }
+.led-pin { font-family: var(--font-mono); font-size: 11px; color: var(--silk); }
+.led-duty { font-family: var(--font-mono); font-size: 10.5px; color: var(--silk); opacity: 0.65; font-variant-numeric: tabular-nums; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 16px 28px; border-top: 1px dashed rgba(223,231,241,0.22); padding-top: 16px; align-items: center; }
+.pot { flex: 1 1 240px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: center; }
+.knob {
+  grid-row: span 2; width: 52px; height: 52px; border-radius: 50%; position: relative;
+  background: radial-gradient(circle at 40% 35%, var(--knob-hi), var(--knob) 70%);
+  box-shadow: 0 0 0 3px var(--pad), 0 3px 6px rgba(0,0,0,0.35);
+  --rot: 0deg;
+}
+.knob::after { content: ""; position: absolute; left: 50%; top: 6px; width: 3px; height: 15px; margin-left: -1.5px; border-radius: 2px; background: var(--knob-mark); transform-origin: 50% 20px; transform: rotate(var(--rot)); }
+.pot-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.pot-raw { font-family: var(--font-mono); font-size: 12px; color: var(--silk); font-variant-numeric: tabular-nums; }
+.pot input[type="range"] { width: 100%; accent-color: var(--pad); margin: 0; }
+
+.mode-ctl { flex: 1 1 240px; display: flex; align-items: center; gap: 14px; }
+.tact {
+  flex: none; width: 52px; height: 52px; border-radius: 6px; border: 0; padding: 0; cursor: pointer; position: relative;
+  background: var(--tact-body); box-shadow: 0 0 0 3px var(--pad), 0 3px 6px rgba(0,0,0,0.35); touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none;
+}
+.tact .cap {
+  position: absolute; inset: 10px; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, var(--tact-cap-hi), var(--tact-cap) 70%);
+  box-shadow: 0 3px 0 rgba(0,0,0,0.55); transition: transform 60ms, box-shadow 60ms;
+}
+.tact.pressed .cap { transform: translateY(2px) scale(0.94); box-shadow: 0 1px 0 rgba(0,0,0,0.55); }
+.tact:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
+.mode-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mode-name { font-family: var(--font-display); font-size: 20px; font-weight: 600; color: var(--silk); }
+.mode-hint { font-size: 12px; color: var(--silk); opacity: 0.7; }
+.l13 { margin-left: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.mini-led { width: 14px; height: 8px; border-radius: 2px; background: var(--amber-off); box-shadow: 0 0 0 2px var(--pad); }
+.mini-led.on { background: var(--amber); box-shadow: 0 0 0 2px var(--pad), 0 0 12px 4px var(--amber-glow); }
+
+/* ---------- transport ---------- */
+.transport {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; z-index: 5;
+}
+@media (min-width: 760px) {
+  .transport { position: sticky; top: env(safe-area-inset-top, 0px); }
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+}
+.btn {
+  font: 500 14px var(--font-body); display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 7px; padding: 7px 12px; cursor: pointer;
+}
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); min-width: 98px; }
+.btn svg { width: 14px; height: 14px; fill: currentColor; }
+.btn:focus-visible, .seg button:focus-visible, input:focus-visible, .lineref:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.group { display: flex; align-items: center; gap: 8px; }
+.group-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg button { border: 0; background: transparent; font: 500 13px var(--font-mono); padding: 7px 9px; color: var(--muted); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+.status { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.chip { padding: 2px 9px; border-radius: 999px; font: 500 12px var(--font-mono); border: 1px solid var(--line); color: var(--muted); }
+.chip[data-state="running"] { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.chip[data-state="stepping"] { background: var(--info-bg); color: var(--info); border-color: transparent; }
+.chip.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.chip.info { background: var(--info-bg); color: var(--info); border-color: transparent; }
+.muted { color: var(--muted); }
+
+/* ---------- panels ---------- */
+.grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 880px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.panel h2 { font-family: var(--font-display); font-size: 16px; font-weight: 600; margin: 0; }
+.sub { font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--ink); cursor: pointer; margin-top: 10px; }
+.check input { margin-top: 3px; accent-color: var(--accent); }
+
+/* code */
+.code {
+  position: relative; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; max-height: 680px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 6px 0;
+}
+.ln { display: grid; grid-template-columns: 3.2em 1.4em max-content; min-height: 1.6em; white-space: pre; padding-right: 14px; }
+.ln .no { text-align: right; color: var(--muted); opacity: 0.7; padding-right: 4px; user-select: none; }
+.ln .mk { color: var(--accent); text-align: center; user-select: none; cursor: help; }
+.ln.cur { background: var(--hl); box-shadow: inset 3px 0 0 var(--hl-bar); }
+.ln.cur .no { color: var(--ink); opacity: 1; font-weight: 600; }
+.ln.flash { animation: flash 1.4s ease-out; }
+@keyframes flash { from { background: var(--warn-bg); } to { background: transparent; } }
+.k { color: var(--tok-kw); } .s { color: var(--tok-str); } .n { color: var(--tok-num); } .c { color: var(--tok-com); font-style: italic; } .p { color: var(--tok-pp); } .f { color: var(--tok-fn); font-weight: 500; }
+
+/* readouts */
+.rows { display: flex; flex-direction: column; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 9px 0; border-top: 1px solid var(--line); align-items: baseline; }
+.row:first-child { border-top: 0; padding-top: 0; }
+.row .name { font-family: var(--font-mono); font-size: 13px; }
+.row .val { font-family: var(--font-display); font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.row .val small { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+.row .detail { grid-column: 1 / -1; font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+
+/* trace */
+.trace-box { position: relative; width: 100%; height: 214px; }
+#trace { width: 100%; height: 100%; display: block; }
+
+/* serial */
+.serial { font-family: var(--font-mono); font-size: 12px; line-height: 1.55; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; height: 200px; overflow: auto; }
+.serial .ts { color: var(--muted); }
+
+/* notes */
+.notes h2 { font-family: var(--font-display); font-size: 20px; margin: 0 0 4px; }
+.notes > p { margin: 0 0 12px; color: var(--muted); max-width: 70ch; }
+.note-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+.note-list li { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.note-top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.note-list h3 { font-family: var(--font-display); font-size: 15.5px; margin: 0; }
+.note-list p { margin: 0; font-size: 14px; }
+.lineref { font: 500 12px var(--font-mono); background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.fine { font-size: 13px; color: var(--muted); max-width: 80ch; margin: 0; }
+
+@media (prefers-reduced-motion: reduce) { .ln.flash { animation: none; } .tact .cap { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Arduino sketch · JsquaredZKITTSCANNER.ino</p>
+    <h1>JsquaredZ KITT Scanner</h1>
+    <p class="lede">This is the fixed sketch running on a simulated board in real time. Press the mode button to switch between Knight Rider and Cylon; each switch restarts the sweep from D2. Turn the pots to change brightness and speed, slow the clock down to watch the fades, or step through the code one statement at a time.</p>
+  </header>
+
+  <section class="pcb" aria-label="Simulated board">
+    <div class="pcb-top">
+      <span class="silk">LED1–LED9 · D2–D10 · SoftPWM</span>
+      <span class="silk" id="fadeSilk">Fade up 50 ms · Fade down 250 ms</span>
+    </div>
+    <div class="leds" id="leds"></div>
+    <div class="controls">
+      <div class="pot">
+        <div class="knob" id="knobA0" aria-hidden="true"></div>
+        <div class="pot-head"><label class="silk" for="a0">A0 · Brightness pot</label><span class="pot-raw" id="rawA0">600</span></div>
+        <input type="range" id="a0" min="0" max="1023" value="600">
+      </div>
+      <div class="pot">
+        <div class="knob" id="knobA1" aria-hidden="true"></div>
+        <div class="pot-head"><label class="silk" for="a1">A1 · Speed pot</label><span class="pot-raw" id="rawA1">300</span></div>
+        <input type="range" id="a1" min="0" max="1023" value="300">
+      </div>
+      <div class="mode-ctl">
+        <button class="tact" id="modeBtn" type="button" aria-label="Press the mode button on pin 11"><span class="cap"></span></button>
+        <div class="mode-text">
+          <span class="silk">D11 · Mode button</span>
+          <span class="mode-name" id="modeName">Knight Rider</span>
+          <span class="mode-hint" id="modeHint">Press to switch (key: M)</span>
+        </div>
+        <div class="l13" title="Built-in LED on pin 13: on in Cylon mode"><span class="mini-led" id="l13"></span><span class="silk">L · D13</span></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="transport" role="toolbar" aria-label="Simulation controls">
+    <button class="btn primary" id="play" type="button"></button>
+    <button class="btn" id="step" type="button" title="Run the next statement (shortcut: right arrow)">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v11l7-5.5zM11.5 2.5h2v11h-2z"/></svg>Step</button>
+    <button class="btn" id="reset" type="button">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 1-5.2 7.3l1.9-.6A3.5 3.5 0 1 0 8 4.5H6.6l1.8 1.8-1.4 1.4L2.8 3.5 7 -.7l1.4 1.4L6.6 2.5z"/></svg>Reset</button>
+    <div class="group">
+      <span class="group-label">Clock</span>
+      <div class="seg" id="speeds" role="group" aria-label="Simulation speed">
+        <button type="button" data-speed="0.05">0.05×</button>
+        <button type="button" data-speed="0.1">0.1×</button>
+        <button type="button" data-speed="0.25">0.25×</button>
+        <button type="button" data-speed="0.5">0.5×</button>
+        <button type="button" data-speed="1">1×</button>
+      </div>
+    </div>
+    <div class="status">
+      <span class="chip" id="stateChip" data-state="paused">Paused</span>
+      <span id="phase">setup()</span>
+      <span class="muted">millis()</span><span id="millis">0</span>
+    </div>
+  </div>
+
+  <div class="grid">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Source</h2>
+        <span class="sub" id="lineInfo">line 146</span>
+      </div>
+      <div class="code" id="code"></div>
+      <label class="check"><input type="checkbox" id="follow" checked> Keep the running line in view</label>
+    </section>
+
+    <div class="side">
+      <section class="panel">
+        <div class="panel-head"><h2>Live values</h2><span class="sub">from the current pot readings</span></div>
+        <div class="rows">
+          <div class="row">
+            <span class="name">Mode</span><span class="val" id="vMode">Knight Rider</span>
+            <span class="detail" id="dMode"></span>
+          </div>
+          <div class="row">
+            <span class="name">pwmMaxAdjPosition()</span><span class="val" id="vPwm">75<small>%</small></span>
+            <span class="detail" id="dPwm"></span>
+          </div>
+          <div class="row">
+            <span class="name">scanDelay()</span><span class="val" id="vScan">134<small>ms</small></span>
+            <span class="detail" id="dScan"></span>
+          </div>
+          <div class="row">
+            <span class="name">bounceDelay()</span><span class="val" id="vBounce">26<small>ms</small></span>
+            <span class="detail" id="dBounce"></span>
+          </div>
+          <div class="row">
+            <span class="name">One full sweep, there and back</span><span class="val" id="vSweep">2196<small>ms</small></span>
+            <span class="detail">16 × scanDelay + 2 × bounceDelay</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>PWM trace</h2><span class="sub" id="traceInfo">duty cycle per pin</span></div>
+        <div class="trace-box"><canvas id="trace" role="img" aria-label="Scrolling chart of PWM duty cycle on pins D2 to D10"></canvas></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Serial monitor</h2><span class="sub">115200 baud</span></div>
+        <div class="serial" id="serial" aria-live="off"></div>
+      </section>
+    </div>
+  </div>
+
+  <section class="notes">
+    <h2>What changed in the sketch</h2>
+    <p>Click a line number to jump to it in the source. Lines marked ● in the source are the ones described here.</p>
+    <ul class="note-list">
+      <li>
+        <div class="note-top"><span class="chip info">New</span><h3>Knight Rider and Cylon modes</h3></div>
+        <p>A button on pin <button class="lineref" data-goto="88" type="button">11</button> toggles the style. Knight Rider is one light that snaps on and leaves a 250 ms tail. Cylon is a soft glow: the center LED at full brightness and its two neighbors at 25%, with equal 120 ms fades so it glides. The built-in LED on pin 13 shows when Cylon mode is on.</p>
+        <p>Every switch restarts the sweep from pin 2 with fresh timing (lines <button class="lineref" data-goto="79" type="button">79–83</button>), so the new style always starts cleanly from one end.</p>
+        <p>Wiring: a momentary pushbutton between pin 11 and GND. No resistor is needed because the pin uses <code>INPUT_PULLUP</code>.</p>
+      </li>
+      <li>
+        <div class="note-top"><span class="chip ok">Fixed</span><h3>Brightness pot uses its full range</h3></div>
+        <p>Line <button class="lineref" data-goto="42" type="button">42</button> now maps 0–1023 to 40–100%. The old code divided by 17, so the knob was stuck at 100% for almost its whole turn.</p>
+      </li>
+      <li>
+        <div class="note-top"><span class="chip ok">Fixed</span><h3>Serial Monitor shows real numbers</h3></div>
+        <p><code>Serial.begin</code> runs on line <button class="lineref" data-goto="146" type="button">146</button>, and each label and value are printed separately (<button class="lineref" data-goto="123" type="button">123–135</button>). Settings print at startup, when you switch modes, and once per sweep if a pot has moved. Set the Serial Monitor to 115200 baud.</p>
+      </li>
+      <li>
+        <div class="note-top"><span class="chip ok">Fixed</span><h3>D2 lights from the start</h3></div>
+        <p>The scanner now tracks one position that moves back and forth. Setup calls <code>setMode()</code> (line <button class="lineref" data-goto="155" type="button">155</button>), which lights pin 2 first, so the first sweep no longer skips it.</p>
+      </li>
+      <li>
+        <div class="note-top"><span class="chip ok">Fixed</span><h3>Comments match the code</h3></div>
+        <p>The bounce delay comment (line <button class="lineref" data-goto="51" type="button">51</button>) now says 5–80 ms, and the unused extra slots in the <code>leds</code> array are gone.</p>
+      </li>
+      <li>
+        <div class="note-top"><span class="chip">Changed</span><h3>No more delay()</h3></div>
+        <p><code>loop()</code> checks <code>millis()</code> (line <button class="lineref" data-goto="162" type="button">162</button>) instead of blocking in <code>delay()</code>. The button gets read thousands of times a second, so a press is never missed mid-sweep. The sweep timing is the same as before.</p>
+      </li>
+    </ul>
+  </section>
+
+  <p class="fine">Timing model: the code itself runs instantly and only waiting takes time. On real hardware, <code>analogRead()</code>, the SoftPWM interrupt and serial output add a little more. SoftPWM fades are modeled as linear ramps across the full 0–255 range. LED glow uses a square-root curve to roughly match how bright PWM looks to the eye. Each press of the on-screen button is a 60 ms press followed by at least 40 ms released, in simulated time, so it always gets past the sketch's 30 ms debounce; quick repeat presses are queued rather than dropped, and while paused a press waits until you Play or Step. Keyboard: Space plays or pauses, the right arrow steps, M presses the mode button.</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- Source (exact text of the fixed JsquaredZKITTSCANNER.ino) ----------
+  const SRC = String.raw`/*
+  JsquaredZ KITT Scanner
+  9 LEDs on pins 2-10 sweep back and forth using SoftPWM fades.
+
+  Controls
+    A0 pot     : max brightness, 40-100 %
+    A1 pot     : scan speed, 25-400 ms per step
+    Pin 11     : momentary button to GND, switches the scan style
+                   Knight Rider: one light with a long fading tail
+                   Cylon:        a soft, symmetric glow that glides
+    Pin 13 LED : on while in Cylon mode
+
+  Serial Monitor at 115200 baud shows the settings when they change.
+*/
+#include <SoftPWM.h>
+
+const uint8_t NUM_LEDS = 9;
+const uint8_t leds[NUM_LEDS] = {2, 3, 4, 5, 6, 7, 8, 9, 10};
+
+const uint8_t BRIGHTNESS_POT = A0;
+const uint8_t SPEED_POT      = A1;
+const uint8_t MODE_BUTTON    = 11;
+const uint8_t MODE_LED       = LED_BUILTIN;
+
+enum ScanMode { KNIGHT_RIDER, CYLON };
+ScanMode mode = KNIGHT_RIDER;
+
+// Fade times: ms for a full 0-255 ramp
+const uint16_t KR_FADE_UP = 50,  KR_FADE_DOWN = 250;  // snap on, long tail
+const uint16_t CY_FADE_UP = 120, CY_FADE_DOWN = 120;  // soft and symmetric
+const uint8_t  CY_SIDE_PERCENT = 25;  // Cylon neighbors, as % of max brightness
+
+int8_t pos = 0;                 // LED at the center of the scan
+int8_t dir = 1;                 // +1 = toward pin 10, -1 = toward pin 2
+unsigned long lastStep = 0;
+unsigned long stepInterval = 0;
+
+
+// Brightness pot: maps 0-1023 to 40-100 %
+int pwmMaxAdjPosition() {
+  int potData = analogRead(BRIGHTNESS_POT);
+  return 40 + (long)potData * 60 / 1023;
+}
+
+// Speed pot: maps 0-1023 to 25-400 ms per step
+int scanDelay() {
+  int potA1Data = analogRead(SPEED_POT);
+  return 25 + (long)potA1Data * 375 / 1023;
+}
+
+// Pause at each end of the sweep: 1/5 of the step time, 5-80 ms
+int bounceDelay() {
+  return scanDelay() / 5;
+}
+
+
+// Light the LEDs around the current position for the active mode
+void drawScanner(int maxPercent) {
+  for (uint8_t i = 0; i < NUM_LEDS; i++) {
+    int distance = abs((int)i - pos);
+    uint8_t percent = 0;
+    if (distance == 0) {
+      percent = maxPercent;
+    } else if (mode == CYLON && distance == 1) {
+      percent = maxPercent * CY_SIDE_PERCENT / 100;
+    }
+    SoftPWMSetPercent(leds[i], percent);
+  }
+}
+
+void setMode(ScanMode newMode) {
+  mode = newMode;
+  if (mode == CYLON) {
+    SoftPWMSetFadeTime(ALL, CY_FADE_UP, CY_FADE_DOWN);
+  } else {
+    SoftPWMSetFadeTime(ALL, KR_FADE_UP, KR_FADE_DOWN);
+  }
+  digitalWrite(MODE_LED, mode == CYLON ? HIGH : LOW);
+  pos = 0;                      // restart the sweep from pin 2
+  dir = 1;
+  drawScanner(pwmMaxAdjPosition());
+  stepInterval = scanDelay();   // and restart the step timing
+  lastStep = millis();
+  printSettings();
+}
+
+// Debounced button: each press toggles the mode
+void checkModeButton() {
+  static bool lastReading = HIGH;
+  static bool stableState = HIGH;
+  static unsigned long lastChange = 0;
+
+  bool reading = digitalRead(MODE_BUTTON);
+  if (reading != lastReading) {
+    lastChange = millis();
+    lastReading = reading;
+  }
+  if (millis() - lastChange > 30 && reading != stableState) {
+    stableState = reading;
+    if (stableState == LOW) {
+      setMode(mode == CYLON ? KNIGHT_RIDER : CYLON);
+    }
+  }
+}
+
+// Move one LED along; pause a little longer at each end
+void stepScanner() {
+  pos += dir;
+  bool atEnd = (pos == 0 || pos == NUM_LEDS - 1);
+  if (atEnd) {
+    dir = -dir;
+  }
+  drawScanner(pwmMaxAdjPosition());
+  stepInterval = scanDelay() + (atEnd ? bounceDelay() : 0);
+  if (pos == 0) {
+    printSettingsIfChanged();
+  }
+}
+
+int printedScan = -100;  // values last sent to the Serial Monitor
+int printedPwm  = -100;
+
+void printSettings() {
+  printedScan = scanDelay();
+  printedPwm  = pwmMaxAdjPosition();
+  Serial.println(F("------ Settings ------"));
+  Serial.print(F("Mode: "));
+  Serial.println(mode == CYLON ? F("Cylon") : F("Knight Rider"));
+  Serial.print(F("Scan delay (ms): "));
+  Serial.println(printedScan);
+  Serial.print(F("Bounce delay (ms): "));
+  Serial.println(printedScan / 5);
+  Serial.print(F("Max brightness (%): "));
+  Serial.println(printedPwm);
+}
+
+// Print once per sweep, only if a pot has moved
+void printSettingsIfChanged() {
+  if (abs(scanDelay() - printedScan) > 2 || abs(pwmMaxAdjPosition() - printedPwm) > 1) {
+    printSettings();
+  }
+}
+
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(MODE_BUTTON, INPUT_PULLUP);
+  pinMode(MODE_LED, OUTPUT);
+
+  SoftPWMBegin();
+  for (uint8_t i = 0; i < NUM_LEDS; i++) {
+    SoftPWMSet(leds[i], 0);
+  }
+
+  setMode(KNIGHT_RIDER);  // sets fades, lights pin 2 and starts the step timing
+}
+
+void loop() {
+  checkModeButton();
+
+  unsigned long now = millis();
+  if (now - lastStep >= stepInterval) {
+    lastStep = now;
+    stepScanner();
+  }
+}
+`;
+
+  const MARKS = {
+    42: "Fixed: maps 0–1023 to 40–100 %",
+    51: "Fixed: comment now matches the 5–80 ms range",
+    79: "New: switching modes restarts the sweep from pin 2",
+    88: "New: debounced mode button on pin 11",
+    123: "Fixed: label and value printed separately",
+    146: "Fixed: Serial is started",
+    155: "Fixed: pin 2 is lit from the start",
+    162: "Changed: millis() timing instead of delay(), so the button is always read"
+  };
+
+  // ---------- Code panel ----------
+  const codeEl = document.getElementById("code");
+  const KW = new Set(["void", "int", "double", "uint8_t", "int8_t", "uint16_t", "bool", "unsigned", "long", "const", "static", "enum",
+    "for", "if", "else", "return", "HIGH", "LOW", "ALL"]);
+  const FN = new Set(["setup", "loop", "pwmMaxAdjPosition", "scanDelay", "bounceDelay", "drawScanner", "setMode", "checkModeButton",
+    "stepScanner", "printSettings", "printSettingsIfChanged", "analogRead", "digitalRead", "digitalWrite", "pinMode", "millis", "abs",
+    "SoftPWMBegin", "SoftPWMSet", "SoftPWMSetPercent", "SoftPWMSetFadeTime", "println", "print", "begin"]);
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  let inBlockComment = false;
+  function highlight(line) {
+    // block comments (the header) span several lines
+    if (inBlockComment || line.startsWith("/*")) {
+      const end = line.indexOf("*/");
+      if (end >= 0) { inBlockComment = false; return '<span class="c">' + esc(line.slice(0, end + 2)) + "</span>" + esc(line.slice(end + 2)); }
+      inBlockComment = true; return '<span class="c">' + esc(line) + "</span>";
+    }
+    const re = /(\/\/.*$)|("(?:[^"\\]|\\.)*")|(#include\s*<[^>]*>)|([A-Za-z_]\w*)|(\d+(?:\.\d+)?)/g;
+    let out = "", last = 0, m;
+    while ((m = re.exec(line))) {
+      out += esc(line.slice(last, m.index));
+      if (m[1]) out += '<span class="c">' + esc(m[1]) + "</span>";
+      else if (m[2]) out += '<span class="s">' + esc(m[2]) + "</span>";
+      else if (m[3]) out += '<span class="p">' + esc(m[3]) + "</span>";
+      else if (m[4]) out += KW.has(m[4]) ? '<span class="k">' + m[4] + "</span>" : FN.has(m[4]) ? '<span class="f">' + m[4] + "</span>" : m[4];
+      else out += '<span class="n">' + m[5] + "</span>";
+      last = re.lastIndex;
+    }
+    return out + esc(line.slice(last));
+  }
+  const lineEls = [null];
+  SRC.replace(/\n$/, "").split("\n").forEach((text, i) => {
+    const n = i + 1, mark = MARKS[n];
+    const div = document.createElement("div");
+    div.className = "ln";
+    div.innerHTML = '<span class="no">' + n + '</span><span class="mk"' + (mark ? ' title="' + esc(mark) + '"' : "") + ">" + (mark ? "●" : "") +
+      '</span><span class="tx">' + highlight(text) + "</span>";
+    codeEl.appendChild(div);
+    lineEls.push(div);
+  });
+  function scrollCodeTo(n, force) {
+    const el = lineEls[n]; if (!el) return;
+    const top = el.offsetTop, h = el.offsetHeight, box = codeEl;
+    if (force || top < box.scrollTop + 8 || top + h > box.scrollTop + box.clientHeight - 8) {
+      box.scrollTop = Math.max(0, top - box.clientHeight / 3);
+    }
+  }
+
+  // ---------- LEDs ----------
+  const LEDS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const ledsEl = document.getElementById("leds");
+  const ledDom = [];
+  for (let p = 2; p <= 10; p++) {
+    const cell = document.createElement("div");
+    cell.className = "led-cell";
+    cell.innerHTML = '<div class="led"></div><span class="led-pin">D' + p + '</span><span class="led-duty">0%</span>';
+    ledsEl.appendChild(cell);
+    ledDom.push({ led: cell.children[0], duty: cell.children[2], last: -1 });
+  }
+
+  // ---------- Machine state ----------
+  const HIGH = 1, LOW = 0;
+  const KR = { up: 50, down: 250 }, CY = { up: 120, down: 120 }, CY_SIDE = 25;
+  const st = { t: 0, a0: 600, a1: 300, mode: "kr", phase: "setup", sweeps: 0, fadeUp: 0, fadeDown: 0, modeLed: false };
+  const sk = { pos: 0, dir: 1, lastStep: 0, stepInterval: 0, printedScan: -100, printedPwm: -100 };
+  const bs = { lastReading: HIGH, stableState: HIGH, lastChange: 0 };   // statics in checkModeButton()
+  const val = new Float32Array(11), target = new Float32Array(11);
+  const millis = () => Math.floor(st.t + 1e-6);
+  const modeName = (m) => (m === "cylon" ? "Cylon" : "Knight Rider");
+
+  // ---------- The physical button on D11 ----------
+  // Every press (click, tap, key) is a fixed pulse in simulated time: held BTN_HOLD ms, then released for at least
+  // BTN_GAP ms before the next one. Both are longer than the sketch's 30 ms debounce, so each press toggles exactly once.
+  // Presses that arrive while one is still in progress wait in a queue instead of being merged or lost.
+  const BTN_HOLD = 60, BTN_GAP = 40, BTN_QUEUE_MAX = 4;
+  const btn = { down: false, releaseAt: 0, upT: -1e9, queue: 0 };
+  // Apply any release or queued press that is due at the current simulated time
+  function updateButton() {
+    if (btn.down && st.t >= btn.releaseAt - 1e-9) { btn.down = false; btn.upT = btn.releaseAt; }
+    if (!btn.down && btn.queue > 0 && st.t >= btn.upT + BTN_GAP - 1e-9) {
+      btn.queue--; btn.down = true; btn.releaseAt = st.t + BTN_HOLD;
+    }
+  }
+  // Simulated time of the next physical change (always in the future after updateButton())
+  function nextButtonChange() {
+    if (btn.down) return btn.releaseAt;
+    if (btn.queue > 0) return btn.upT + BTN_GAP;
+    return Infinity;
+  }
+  function queuePress() {
+    btn.queue = Math.min(btn.queue + 1, BTN_QUEUE_MAX);
+    updateButton();
+  }
+
+  function setPercent(pin, pct) { target[pin] = Math.floor((pct * 255) / 100); }
+
+  // Pure versions, used for the readouts
+  const calcPwm = (a0) => 40 + Math.floor((a0 * 60) / 1023);
+  const calcScan = (a1) => 25 + Math.floor((a1 * 375) / 1023);
+
+  // ---------- The sketch, as generators. Each yield marks the line about to run. ----------
+  function* fnPwm() { yield { line: 41 }; const a = st.a0; yield { line: 42 }; return 40 + Math.floor((a * 60) / 1023); }
+  function* fnScan() { yield { line: 47 }; const a = st.a1; yield { line: 48 }; return 25 + Math.floor((a * 375) / 1023); }
+  function* fnBounce() { yield { line: 53 }; const s = yield* fnScan(); return Math.trunc(s / 5); }
+  function* fnDraw(maxPercent) {
+    yield { line: 59 };
+    for (let i = 0; i < 9; i++) {
+      const distance = Math.abs(i - sk.pos);
+      let percent = 0;
+      if (distance === 0) { yield { line: 63 }; percent = maxPercent; }
+      else if (st.mode === "cylon" && distance === 1) { yield { line: 65 }; percent = Math.floor((maxPercent * CY_SIDE) / 100); }
+      yield { line: 67 }; setPercent(LEDS[i], percent);
+    }
+  }
+  function* fnSetMode(m) {
+    yield { line: 72 }; st.mode = m;
+    yield { line: 73 };
+    if (m === "cylon") { yield { line: 74 }; st.fadeUp = CY.up; st.fadeDown = CY.down; }
+    else { yield { line: 76 }; st.fadeUp = KR.up; st.fadeDown = KR.down; }
+    yield { line: 78 }; st.modeLed = m === "cylon";
+    yield { line: 79 }; sk.pos = 0;
+    yield { line: 80 }; sk.dir = 1;
+    yield { line: 81 }; { const p = yield* fnPwm(); yield* fnDraw(p); }
+    yield { line: 82 }; sk.stepInterval = yield* fnScan();
+    yield { line: 83 }; sk.lastStep = millis();
+    yield { line: 84 }; yield* fnPrint();
+  }
+  function* fnCheckButton() {
+    const reading = btn.down ? LOW : HIGH;   // INPUT_PULLUP: pressed reads LOW
+    const edge = reading !== bs.lastReading;
+    const due = millis() - bs.lastChange > 30 && reading !== bs.stableState;
+    if (!edge && !due) return;               // nothing changing: shown as the single call on line 159
+    yield { line: 93 };
+    yield { line: 94 };
+    if (reading !== bs.lastReading) { yield { line: 95 }; bs.lastChange = millis(); yield { line: 96 }; bs.lastReading = reading; }
+    yield { line: 98 };
+    if (millis() - bs.lastChange > 30 && reading !== bs.stableState) {
+      yield { line: 99 }; bs.stableState = reading;
+      yield { line: 100 };
+      if (bs.stableState === LOW) { yield { line: 101 }; yield* fnSetMode(st.mode === "cylon" ? "kr" : "cylon"); }
+    }
+  }
+  function* fnStep() {
+    yield { line: 108 }; sk.pos += sk.dir;
+    yield { line: 109 }; const atEnd = sk.pos === 0 || sk.pos === 8;
+    yield { line: 110 }; if (atEnd) { yield { line: 111 }; sk.dir = -sk.dir; }
+    yield { line: 113 }; { const p = yield* fnPwm(); yield* fnDraw(p); }
+    yield { line: 114 }; { const s = yield* fnScan(); const b = atEnd ? yield* fnBounce() : 0; sk.stepInterval = s + b; }
+    yield { line: 115 };
+    if (sk.pos === 0) { st.sweeps++; yield { line: 116 }; yield* fnPrintIfChanged(); }
+  }
+  function* fnPrint() {
+    yield { line: 124 }; sk.printedScan = yield* fnScan();
+    yield { line: 125 }; sk.printedPwm = yield* fnPwm();
+    yield { line: 126 }; serialOut("------ Settings ------");
+    yield { line: 127 }; yield { line: 128 }; serialOut("Mode: " + modeName(st.mode));
+    yield { line: 129 }; yield { line: 130 }; serialOut("Scan delay (ms): " + sk.printedScan);
+    yield { line: 131 }; yield { line: 132 }; serialOut("Bounce delay (ms): " + Math.trunc(sk.printedScan / 5));
+    yield { line: 133 }; yield { line: 134 }; serialOut("Max brightness (%): " + sk.printedPwm);
+  }
+  function* fnPrintIfChanged() {
+    yield { line: 139 };
+    const s = yield* fnScan();
+    let changed = Math.abs(s - sk.printedScan) > 2;
+    if (!changed) { const p = yield* fnPwm(); changed = Math.abs(p - sk.printedPwm) > 1; }
+    if (changed) { yield { line: 140 }; yield* fnPrint(); }
+  }
+  function* setupGen() {
+    yield { line: 146 };
+    yield { line: 147 };
+    yield { line: 148 };
+    yield { line: 150 };
+    for (let i = 0; i < 9; i++) { yield { line: 151 }; yield { line: 152 }; target[LEDS[i]] = 0; }
+    yield { line: 155 }; yield* fnSetMode("kr");
+  }
+  function* loopGen() {
+    yield { line: 159 }; yield* fnCheckButton();
+    yield { line: 161 }; const now = millis();
+    yield { line: 162 };
+    if (now - sk.lastStep >= sk.stepInterval) {
+      yield { line: 163 }; sk.lastStep = now;
+      yield { line: 164 }; yield* fnStep();
+    } else {
+      // loop() spins here thousands of times; the sim collapses that into one interruptible wait
+      yield { line: 162, wait: sk.lastStep + sk.stepInterval - st.t, idle: true };
+    }
+  }
+
+  // ---------- Serial ----------
+  const serialEl = document.getElementById("serial");
+  function serialOut(text) {
+    const div = document.createElement("div");
+    div.innerHTML = '<span class="ts">' + String(millis()).padStart(7, " ") + " ms → </span>" + esc(text);
+    serialEl.appendChild(div);
+    while (serialEl.childElementCount > 300) serialEl.firstElementChild.remove();
+    serialEl.scrollTop = serialEl.scrollHeight;
+  }
+
+  // ---------- Trace samples ----------
+  const N = 2600, SAMPLE_MS = 4;
+  const sT = new Float64Array(N), sV = new Uint8Array(N * 9);
+  let head = 0, count = 0, nextSample = 0;
+  function pushSample() {
+    sT[head] = st.t;
+    for (let i = 0; i < 9; i++) sV[head * 9 + i] = Math.round(val[i + 2]);
+    head = (head + 1) % N; if (count < N) count++;
+  }
+
+  // ---------- Scheduler ----------
+  let gen, cur = { line: 146 }, pending = 0, waitTotal = 0, fetches = 0;
+  let running = false, stepping = false, stepStop = 0, speed = 1;
+
+  function runTime(d) {
+    while (d > 1e-9) {
+      let c = Math.min(d, 1, Math.max(1e-3, nextSample - st.t));
+      const b = nextButtonChange() - st.t;
+      if (b > 0) c = Math.min(c, b);
+      for (let p = 2; p <= 10; p++) {
+        const v = val[p], tg = target[p];
+        if (v < tg) val[p] = st.fadeUp > 0 ? Math.min(tg, v + (255 / st.fadeUp) * c) : tg;
+        else if (v > tg) val[p] = st.fadeDown > 0 ? Math.max(tg, v - (255 / st.fadeDown) * c) : tg;
+      }
+      st.t += c; d -= c;
+      updateButton();
+      while (st.t >= nextSample - 1e-9) { pushSample(); nextSample += SAMPLE_MS; }
+    }
+  }
+  // When loop() next needs to look at the button (simulated ms). Always > st.t unless loop() has work to do now.
+  function nextButtonEvent() {
+    const reading = btn.down ? LOW : HIGH;
+    let e = Infinity;
+    if (reading !== bs.lastReading) e = st.t;
+    else if (reading !== bs.stableState) e = bs.lastChange + 31;
+    return Math.min(e, nextButtonChange());
+  }
+  function fetch() {
+    let r = gen.next();
+    while (r.done) {
+      if (st.phase === "setup") st.phase = "loop";
+      gen = loopGen(); r = gen.next();
+    }
+    cur = r.value; pending = Math.max(0, cur.wait || 0); waitTotal = pending; fetches++;
+  }
+  function advance(budget) {
+    let guard = 0;
+    for (;;) {
+      updateButton();
+      if (pending > 0 && cur.idle) {
+        const e = nextButtonEvent();
+        if (e - st.t < pending) pending = Math.max(0, e - st.t);
+      }
+      if (pending > 0) {
+        if (budget <= 0) return;
+        const d = Math.min(pending, budget);
+        runTime(d); pending -= d; budget -= d;
+        if (pending > 1e-6) continue;
+        pending = 0;
+      }
+      if (stepping && fetches >= stepStop) { setRunning(false); return; }
+      fetch();
+      if (++guard > 20000) {
+        // Safety net: never let a logic slip freeze the clock. Let a sliver of time pass and try again next frame.
+        if (budget > 0) runTime(Math.min(budget, 1));
+        return;
+      }
+    }
+  }
+  function reset() {
+    st.t = 0; st.phase = "setup"; st.sweeps = 0; st.mode = "kr"; st.fadeUp = 0; st.fadeDown = 0; st.modeLed = false;
+    Object.assign(sk, { pos: 0, dir: 1, lastStep: 0, stepInterval: 0, printedScan: -100, printedPwm: -100 });
+    Object.assign(bs, { lastReading: HIGH, stableState: HIGH, lastChange: 0 });
+    Object.assign(btn, { down: false, releaseAt: 0, upT: -1e9, queue: 0 });
+    val.fill(0); target.fill(0);
+    head = 0; count = 0; nextSample = 0; pushSample(); nextSample = SAMPLE_MS;
+    serialEl.innerHTML = "";
+    gen = setupGen(); fetches = 0; pending = 0; fetch();
+  }
+
+  // ---------- UI wiring ----------
+  const $ = (id) => document.getElementById(id);
+  const playBtn = $("play"), chip = $("stateChip");
+  const ICON_PLAY = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>';
+  const ICON_PAUSE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>';
+  function setRunning(on, isStep) {
+    running = on; stepping = !!(on && isStep);
+    playBtn.innerHTML = running && !stepping ? ICON_PAUSE + "Pause" : ICON_PLAY + "Play";
+    chip.dataset.state = !running ? "paused" : stepping ? "stepping" : "running";
+    chip.textContent = !running ? "Paused" : stepping ? "Stepping" : "Running";
+  }
+  playBtn.addEventListener("click", () => setRunning(!(running && !stepping)));
+  function doStep() { stepStop = fetches + 1; setRunning(true, true); }
+  $("step").addEventListener("click", doStep);
+  $("reset").addEventListener("click", () => { const was = running && !stepping; reset(); setRunning(was); });
+
+  const speedBtns = [...document.querySelectorAll("#speeds button")];
+  function setSpeed(s) { speed = s; speedBtns.forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.speed === s))); }
+  speedBtns.forEach((b) => b.addEventListener("click", () => setSpeed(+b.dataset.speed)));
+
+  function bindPot(id, key, knobId, rawId) {
+    const input = $(id), knob = $(knobId), raw = $(rawId);
+    const apply = () => {
+      st[key] = +input.value;
+      knob.style.setProperty("--rot", (-135 + (st[key] / 1023) * 270).toFixed(1) + "deg");
+      raw.textContent = "analogRead = " + st[key];
+      updateReadouts();
+    };
+    input.addEventListener("input", apply); apply();
+  }
+
+  // Mode button: each click, tap or key press queues one press pulse. How long you hold it doesn't matter.
+  const modeBtn = $("modeBtn");
+  let capUntil = 0;   // keep the cap visibly down briefly in real time, even when paused or at slow clock speeds
+  function pressFromUI() { queuePress(); capUntil = performance.now() + 140; }
+  modeBtn.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault(); modeBtn.focus({ preventScroll: true }); pressFromUI();
+  });
+  modeBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+  modeBtn.addEventListener("keydown", (e) => {
+    if ((e.code === "Space" || e.code === "Enter") && !e.repeat) { e.preventDefault(); e.stopPropagation(); pressFromUI(); }
+  });
+
+  const follow = $("follow");
+  document.querySelectorAll(".lineref").forEach((b) => b.addEventListener("click", () => {
+    const n = +b.dataset.goto; follow.checked = false;
+    codeEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    scrollCodeTo(n, true);
+    const el = lineEls[n]; el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  }));
+
+  document.addEventListener("keydown", (e) => {
+    const tag = (e.target.tagName || "").toLowerCase();
+    const typing = tag === "textarea" || (tag === "input" && e.target.type !== "range" && e.target.type !== "checkbox");
+    if (e.code === "KeyM" && !e.repeat && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { pressFromUI(); return; }
+    if (tag === "input" || tag === "textarea" || tag === "button") return;
+    if (e.code === "Space") { e.preventDefault(); setRunning(!(running && !stepping)); }
+    else if (e.code === "ArrowRight") { e.preventDefault(); doStep(); }
+  });
+
+  // ---------- Readouts ----------
+  const fmt = (n) => n.toLocaleString("en-US");
+  function updateReadouts() {
+    const pw = calcPwm(st.a0), sc = calcScan(st.a1), bo = Math.trunc(sc / 5);
+    $("vPwm").innerHTML = pw + "<small>%</small>";
+    $("dPwm").textContent = "40 + " + st.a0 + " × 60 ÷ 1023";
+    $("vScan").innerHTML = sc + "<small>ms</small>";
+    $("dScan").textContent = "25 + " + st.a1 + " × 375 ÷ 1023";
+    $("vBounce").innerHTML = bo + "<small>ms</small>";
+    $("dBounce").textContent = sc + " ÷ 5, integer division";
+    $("vSweep").innerHTML = fmt(16 * sc + 2 * bo) + "<small>ms</small>";
+  }
+  function traceWindow() {
+    const sc = calcScan(st.a1), sweep = 16 * sc + 2 * Math.trunc(sc / 5);
+    return Math.min(8000, Math.max(1500, sweep * 1.15));
+  }
+
+  // ---------- Trace drawing ----------
+  const canvas = $("trace"), ctx = canvas.getContext("2d");
+  function drawTrace() {
+    if (!ctx) return;
+    const cs = getComputedStyle(document.documentElement);
+    const cTrace = cs.getPropertyValue("--trace").trim(), cFill = cs.getPropertyValue("--trace-fill").trim();
+    const cLine = cs.getPropertyValue("--line").trim(), cMuted = cs.getPropertyValue("--muted").trim();
+    const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+    if (!W || !H) return;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const left = 34, right = 6, top = 4, axis = 20, plotW = W - left - right, laneH = (H - top - axis) / 9;
+    const win = traceWindow(), t0 = st.t - win;
+    ctx.font = '10.5px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.lineWidth = 1;
+    const tick = win > 4000 ? 1000 : 500;
+    ctx.textBaseline = "alphabetic";
+    for (let k = 0; k * tick <= win + 1; k++) {
+      const x = Math.round(left + plotW - (k * tick / win) * plotW) + 0.5;
+      ctx.strokeStyle = cLine; ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, H - axis + 2); ctx.stroke();
+      ctx.fillStyle = cMuted;
+      ctx.textAlign = k === 0 ? "right" : "center";
+      const lab = k === 0 ? "now" : "−" + (k * tick / 1000).toFixed(tick < 1000 ? 1 : 0) + " s";
+      if (k === 0 || x - left > 18) ctx.fillText(lab, k === 0 ? left + plotW : x, H - 5);
+    }
+    const visible = win / SAMPLE_MS, stride = Math.max(1, Math.floor(visible / Math.max(1, plotW)));
+    for (let l = 0; l < 9; l++) {
+      const yb = top + (l + 1) * laneH - 2, hh = laneH - 5;
+      ctx.fillStyle = cMuted; ctx.textAlign = "right"; ctx.textBaseline = "middle";
+      ctx.fillText("D" + (l + 2), left - 8, yb - hh / 2);
+      ctx.strokeStyle = cLine; ctx.beginPath(); ctx.moveTo(left, yb + 0.5); ctx.lineTo(left + plotW, yb + 0.5); ctx.stroke();
+      ctx.beginPath();
+      let first = true, lastX = left + plotW;
+      for (let k = 0; k < count; k += stride) {
+        const idx = (head - 1 - k + N * 2) % N, ts = sT[idx];
+        let x = left + ((ts - t0) / win) * plotW;
+        if (x < left) x = left;
+        const y = yb - (sV[idx * 9 + l] / 255) * hh;
+        if (first) { ctx.moveTo(x, y); first = false; } else ctx.lineTo(x, y);
+        lastX = x;
+        if (ts < t0) break;
+      }
+      if (first) continue;
+      ctx.strokeStyle = cTrace; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.lineTo(lastX, yb); ctx.lineTo(left + ((sT[(head - 1 + N) % N] - t0) / win) * plotW, yb); ctx.closePath();
+      ctx.fillStyle = cFill; ctx.fill(); ctx.lineWidth = 1;
+    }
+    $("traceInfo").textContent = "duty cycle per pin · last " + (win / 1000).toFixed(1) + " s";
+  }
+
+  // ---------- Frame loop ----------
+  let lastLine = 0, lastMode = "", lastFrame = performance.now();
+  const l13 = $("l13"), modeHint = $("modeHint");
+  function render() {
+    for (let i = 0; i < 9; i++) {
+      const v = val[i + 2], d = ledDom[i];
+      d.led.style.setProperty("--b", Math.sqrt(v / 255).toFixed(3));
+      const pct = Math.round((v / 255) * 100);
+      if (pct !== d.last) { d.duty.textContent = pct + "%"; d.last = pct; }
+    }
+    modeBtn.classList.toggle("pressed", btn.down || performance.now() < capUntil);
+    l13.classList.toggle("on", st.modeLed);
+    const waiting = btn.down || btn.queue > 0;
+    const hint = !running && waiting ? "Paused: press Play or Step so the sketch can read it"
+      : btn.queue > 0 ? "Next press queued" + (btn.queue > 1 ? " (" + btn.queue + ")" : "")
+      : "Press to switch (key: M)";
+    if (modeHint.textContent !== hint) modeHint.textContent = hint;
+    const modeKey = st.mode + "|" + st.fadeUp;
+    if (modeKey !== lastMode) {
+      lastMode = modeKey;
+      $("modeName").textContent = modeName(st.mode);
+      $("vMode").textContent = modeName(st.mode);
+      const f = st.mode === "cylon" ? CY : KR;
+      $("fadeSilk").textContent = "Fade up " + f.up + " ms · Fade down " + f.down + " ms";
+      $("dMode").textContent = st.mode === "cylon"
+        ? "center LED + neighbors at 25 %, fades 120 / 120 ms"
+        : "single LED, fades 50 ms up / 250 ms down";
+    }
+    if (cur.line !== lastLine) {
+      if (lineEls[lastLine]) lineEls[lastLine].classList.remove("cur");
+      lineEls[cur.line].classList.add("cur"); lastLine = cur.line;
+      if (follow.checked) scrollCodeTo(cur.line, false);
+    }
+    $("lineInfo").textContent = cur.idle
+      ? "line " + cur.line + " · waiting for next step · " + Math.max(0, Math.ceil(pending)) + " ms left"
+      : "line " + cur.line;
+    $("phase").textContent = st.phase === "setup" ? "setup()" : "loop() · sweep " + (st.sweeps + 1);
+    $("millis").textContent = fmt(millis());
+    drawTrace();
+  }
+  function frame(now) {
+    const dt = Math.min(100, now - lastFrame); lastFrame = now;
+    if (running) advance(dt * speed);
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- Boot ----------
+  bindPot("a0", "a0", "knobA0", "rawA0");
+  bindPot("a1", "a1", "knobA1", "rawA1");
+  setSpeed(1);
+  reset();
+  advance(1400); // open on a lit, mid-sweep board with some trace history
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  setRunning(!reduce);
+  requestAnimationFrame(frame);
+
+  // test hook (harmless in the page)
+  window.__kitt = { st, sk, btn, bs, advance, queuePress, get running() { return running; }, get cur() { return cur; } };
+})();
+</script>
+
+</body></html>

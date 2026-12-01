@@ -1,146 +1,166 @@
 /*
   JsquaredZ KITT Scanner
-  ----------------------
-  Knight Rider style LED scanner using the SoftPWM library.
+  9 LEDs on pins 2-10 sweep back and forth using SoftPWM fades.
 
-  Wiring (Arduino Uno or similar):
-    LEDs  -> digital pins 2..10 (through resistors), left to right
-    A0    -> pot: maximum brightness (40% .. 100%)
-    A1    -> pot: scan speed, time the head spends on each LED (25 .. 400 ms)
+  Controls
+    A0 pot     : max brightness, 40-100 %
+    A1 pot     : scan speed, 25-400 ms per step
+    Pin 11     : momentary button to GND, switches the scan style
+                   Knight Rider: one light with a long fading tail
+                   Cylon:        a soft, symmetric glow that glides
+    Pin 13 LED : on while in Cylon mode
 
-  How the effect works:
-    Every frame, every LED's brightness decays by a fixed factor, then the
-    head is painted at full brightness on top. That leaves a trail that
-    fades out behind the head, keeps fading while the head pauses at each
-    end, and always follows the direction of travel. The head moves in
-    sub-LED steps so it glides instead of hopping, and brightness is
-    gamma corrected so the dim tail steps are actually visible.
+  Serial Monitor at 115200 baud shows the settings when they change.
 */
-
 #include <SoftPWM.h>
 
-// ---------- Hardware ----------
-const uint8_t LED_PINS[] = {2, 3, 4, 5, 6, 7, 8, 9, 10};
-const uint8_t NUM_LEDS   = sizeof(LED_PINS) / sizeof(LED_PINS[0]);
+const uint8_t NUM_LEDS = 9;
+const uint8_t leds[NUM_LEDS] = {2, 3, 4, 5, 6, 7, 8, 9, 10};
+
 const uint8_t BRIGHTNESS_POT = A0;
 const uint8_t SPEED_POT      = A1;
+const uint8_t MODE_BUTTON    = 11;
+const uint8_t MODE_LED       = LED_BUILTIN;
 
-// ---------- Look and feel (tune these) ----------
-const uint8_t SUBSTEPS       = 4;     // frames per LED; higher = smoother glide
-const float   TAIL_FALLOFF   = 0.40;  // brightness kept per LED behind the head (0..1)
-                                      // 0.3 = short tail, 0.5 = long tail
-const float   END_HOLD_RATIO = 0.75;  // pause at each end, as a fraction of time-per-LED
-const float   CUTOFF         = 0.02;  // below this an LED is simply off
+enum ScanMode { KNIGHT_RIDER, CYLON };
+ScanMode mode = KNIGHT_RIDER;
 
-// ---------- State ----------
-float  level[NUM_LEDS];   // current brightness 0..1, before gamma
-float  head = 0;          // head position in LED units, 0 .. NUM_LEDS-1
-int8_t dir  = 1;          // +1 scanning right, -1 scanning left
-float  decayPerFrame;     // derived from TAIL_FALLOFF and SUBSTEPS
+// Fade times: ms for a full 0-255 ramp
+const uint16_t KR_FADE_UP = 50,  KR_FADE_DOWN = 250;  // snap on, long tail
+const uint16_t CY_FADE_UP = 120, CY_FADE_DOWN = 120;  // soft and symmetric
+const uint8_t  CY_SIDE_PERCENT = 25;  // Cylon neighbors, as % of max brightness
 
-void setup()
-{
-  Serial.begin(9600);
+int8_t pos = 0;                 // LED at the center of the scan
+int8_t dir = 1;                 // +1 = toward pin 10, -1 = toward pin 2
+unsigned long lastStep = 0;
+unsigned long stepInterval = 0;
+
+
+// Brightness pot: maps 0-1023 to 40-100 %
+int pwmMaxAdjPosition() {
+  int potData = analogRead(BRIGHTNESS_POT);
+  return 40 + (long)potData * 60 / 1023;
+}
+
+// Speed pot: maps 0-1023 to 25-400 ms per step
+int scanDelay() {
+  int potA1Data = analogRead(SPEED_POT);
+  return 25 + (long)potA1Data * 375 / 1023;
+}
+
+// Pause at each end of the sweep: 1/5 of the step time, 5-80 ms
+int bounceDelay() {
+  return scanDelay() / 5;
+}
+
+
+// Light the LEDs around the current position for the active mode
+void drawScanner(int maxPercent) {
+  for (uint8_t i = 0; i < NUM_LEDS; i++) {
+    int distance = abs((int)i - pos);
+    uint8_t percent = 0;
+    if (distance == 0) {
+      percent = maxPercent;
+    } else if (mode == CYLON && distance == 1) {
+      percent = maxPercent * CY_SIDE_PERCENT / 100;
+    }
+    SoftPWMSetPercent(leds[i], percent);
+  }
+}
+
+void setMode(ScanMode newMode) {
+  mode = newMode;
+  if (mode == CYLON) {
+    SoftPWMSetFadeTime(ALL, CY_FADE_UP, CY_FADE_DOWN);
+  } else {
+    SoftPWMSetFadeTime(ALL, KR_FADE_UP, KR_FADE_DOWN);
+  }
+  digitalWrite(MODE_LED, mode == CYLON ? HIGH : LOW);
+  pos = 0;                      // restart the sweep from pin 2
+  dir = 1;
+  drawScanner(pwmMaxAdjPosition());
+  stepInterval = scanDelay();   // and restart the step timing
+  lastStep = millis();
+  printSettings();
+}
+
+// Debounced button: each press toggles the mode
+void checkModeButton() {
+  static bool lastReading = HIGH;
+  static bool stableState = HIGH;
+  static unsigned long lastChange = 0;
+
+  bool reading = digitalRead(MODE_BUTTON);
+  if (reading != lastReading) {
+    lastChange = millis();
+    lastReading = reading;
+  }
+  if (millis() - lastChange > 30 && reading != stableState) {
+    stableState = reading;
+    if (stableState == LOW) {
+      setMode(mode == CYLON ? KNIGHT_RIDER : CYLON);
+    }
+  }
+}
+
+// Move one LED along; pause a little longer at each end
+void stepScanner() {
+  pos += dir;
+  bool atEnd = (pos == 0 || pos == NUM_LEDS - 1);
+  if (atEnd) {
+    dir = -dir;
+  }
+  drawScanner(pwmMaxAdjPosition());
+  stepInterval = scanDelay() + (atEnd ? bounceDelay() : 0);
+  if (pos == 0) {
+    printSettingsIfChanged();
+  }
+}
+
+int printedScan = -100;  // values last sent to the Serial Monitor
+int printedPwm  = -100;
+
+void printSettings() {
+  printedScan = scanDelay();
+  printedPwm  = pwmMaxAdjPosition();
+  Serial.println(F("------ Settings ------"));
+  Serial.print(F("Mode: "));
+  Serial.println(mode == CYLON ? F("Cylon") : F("Knight Rider"));
+  Serial.print(F("Scan delay (ms): "));
+  Serial.println(printedScan);
+  Serial.print(F("Bounce delay (ms): "));
+  Serial.println(printedScan / 5);
+  Serial.print(F("Max brightness (%): "));
+  Serial.println(printedPwm);
+}
+
+// Print once per sweep, only if a pot has moved
+void printSettingsIfChanged() {
+  if (abs(scanDelay() - printedScan) > 2 || abs(pwmMaxAdjPosition() - printedPwm) > 1) {
+    printSettings();
+  }
+}
+
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(MODE_BUTTON, INPUT_PULLUP);
+  pinMode(MODE_LED, OUTPUT);
 
   SoftPWMBegin();
   for (uint8_t i = 0; i < NUM_LEDS; i++) {
-    SoftPWMSet(LED_PINS[i], 0);
-    level[i] = 0;
+    SoftPWMSet(leds[i], 0);
   }
-  // We draw the fades ourselves, so turn off the library's own fading.
-  SoftPWMSetFadeTime(ALL, 0, 0);
 
-  // Decay so that one full LED of travel leaves TAIL_FALLOFF of the brightness.
-  decayPerFrame = pow(TAIL_FALLOFF, 1.0 / SUBSTEPS);
+  setMode(KNIGHT_RIDER);  // sets fades, lights pin 2 and starts the step timing
 }
 
-// Pot on A0 -> maximum brightness in percent, 40..100.
-uint8_t maxBrightnessPercent()
-{
-  return map(analogRead(BRIGHTNESS_POT), 0, 1023, 40, 100);
-}
+void loop() {
+  checkModeButton();
 
-// Pot on A1 -> milliseconds the head spends on each LED, 25..400.
-uint16_t msPerLed()
-{
-  return map(analogRead(SPEED_POT), 0, 1023, 25, 400);
-}
-
-// Fade every LED a little.
-void decayTail()
-{
-  for (uint8_t i = 0; i < NUM_LEDS; i++) {
-    level[i] *= decayPerFrame;
-  }
-}
-
-// Paint the head: full brightness at its position, split across the two
-// nearest LEDs when it is between them. Only ever brightens, never dims,
-// so the tail that is already there is preserved.
-void paintHead()
-{
-  for (uint8_t i = 0; i < NUM_LEDS; i++) {
-    float d = fabs((float)i - head);
-    if (d < 1.0) {
-      float k = 1.0 - d;
-      if (k > level[i]) level[i] = k;
-    }
-  }
-}
-
-// Push the buffer out to the LEDs with gamma and the brightness pot applied.
-void render(uint8_t maxPct)
-{
-  for (uint8_t i = 0; i < NUM_LEDS; i++) {
-    float b = level[i];
-    if (b < CUTOFF) b = 0;
-    b = b * b;  // gamma 2.0: the eye sees LED brightness roughly logarithmically
-    SoftPWMSet(LED_PINS[i], (uint8_t)(b * maxPct * 2.55 + 0.5));
-  }
-}
-
-// One animation frame.
-void frame(uint16_t frameMs)
-{
-  decayTail();
-  paintHead();
-  render(maxBrightnessPercent());
-  delay(frameMs);
-}
-
-void printSettings(uint16_t perLed, uint16_t holdMs)
-{
-  Serial.println(F("------ KITT scanner ------"));
-  Serial.print(F("Time per LED (ms):   ")); Serial.println(perLed);
-  Serial.print(F("End hold (ms):       ")); Serial.println(holdMs);
-  Serial.print(F("Max brightness (%):  ")); Serial.println(maxBrightnessPercent());
-  Serial.print(F("LEDs:                ")); Serial.println(NUM_LEDS);
-}
-
-void loop()
-{
-  uint16_t perLed  = msPerLed();
-  uint16_t frameMs = max(perLed / SUBSTEPS, 1);
-
-  // Glide the head one LED in SUBSTEPS small moves.
-  for (uint8_t s = 0; s < SUBSTEPS; s++) {
-    head += dir * (1.0 / SUBSTEPS);
-    frame(frameMs);
-  }
-  head = round(head);  // kill float drift
-
-  // Reached an end: reverse, and hold while the tail keeps fading.
-  if (head <= 0 || head >= NUM_LEDS - 1) {
-    head = constrain(head, 0, NUM_LEDS - 1);
-    dir  = -dir;
-
-    uint8_t holdFrames = (uint8_t)(SUBSTEPS * END_HOLD_RATIO + 0.5);
-    for (uint8_t h = 0; h < holdFrames; h++) {
-      frame(frameMs);
-    }
-
-    if (head == 0) {  // once per full round trip
-      printSettings(perLed, holdFrames * frameMs);
-    }
+  unsigned long now = millis();
+  if (now - lastStep >= stepInterval) {
+    lastStep = now;
+    stepScanner();
   }
 }
